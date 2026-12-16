@@ -15,6 +15,16 @@ android {
         versionName = "1.0.0"
     }
 
+    signingConfigs {
+        getByName("debug")
+    }
+
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
