@@ -75,6 +75,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
         cameraManager = getSystemService(CAMERA_SERVICE) as CameraManager
         buildInterface()
+        AppUpdater(this).checkForUpdate()
 
         if (checkSelfPermission(Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
@@ -101,6 +102,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
         val title = text("PD CAM PRO", 18, Color.WHITE, true)
         header.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+
+        header.addView(button("UPDATE") {
+            AppUpdater(this@MainActivity).checkForUpdate()
+        })
 
         status = text("INITIALIZING", 10, blue, true)
         header.addView(status)
