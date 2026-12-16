@@ -60,7 +60,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private val permissionCode = 100
     private val blue = Color.rgb(48, 145, 255)
-    private val background = Color.rgb(8, 11, 16)
+    private val backgroundColor = Color.rgb(8, 11, 16)
     private val panel = Color.rgb(20, 25, 34)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,7 +91,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun buildInterface() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(background)
+            setBackgroundColor(backgroundColor)
         }
 
         val header = LinearLayout(this).apply {
