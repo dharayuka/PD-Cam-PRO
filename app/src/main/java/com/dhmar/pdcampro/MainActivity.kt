@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.media.ImageReader
@@ -54,6 +56,8 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private var previewSize = Size(1280, 720)
     private var videoSize = Size(1280, 720)
+    private var activePreviewSize = Size(1280, 720)
+    private var sensorOrientation = 90
 
     private val cameraThread = HandlerThread("PD-Cam-Camera").apply { start() }
     private val cameraHandler = Handler(cameraThread.looper)
@@ -332,6 +336,63 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         width: Int,
         height: Int
     ) {
+        configureTransform(width, height)
+    }
+
+    private fun configureTransform(width: Int, height: Int) {
+        if (width <= 0 || height <= 0 || !::preview.isInitialized) return
+
+        val displayRotation = windowManager.defaultDisplay.rotation
+        val displayDegrees = when (displayRotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+
+        val relativeRotation = if (frontCamera) {
+            (sensorOrientation + displayDegrees) % 360
+        } else {
+            (sensorOrientation - displayDegrees + 360) % 360
+        }
+
+        val swapsDimensions = relativeRotation == 90 || relativeRotation == 270
+        val bufferWidth = if (swapsDimensions) {
+            activePreviewSize.height.toFloat()
+        } else {
+            activePreviewSize.width.toFloat()
+        }
+        val bufferHeight = if (swapsDimensions) {
+            activePreviewSize.width.toFloat()
+        } else {
+            activePreviewSize.height.toFloat()
+        }
+
+        val viewRect = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val bufferRect = RectF(0f, 0f, bufferWidth, bufferHeight)
+        val centerX = viewRect.centerX()
+        val centerY = viewRect.centerY()
+
+        bufferRect.offset(
+            centerX - bufferRect.centerX(),
+            centerY - bufferRect.centerY()
+        )
+
+        val matrix = Matrix()
+        matrix.setRectToRect(
+            viewRect,
+            bufferRect,
+            Matrix.ScaleToFit.FILL
+        )
+
+        val scale = maxOf(
+            height.toFloat() / bufferHeight,
+            width.toFloat() / bufferWidth
+        )
+        matrix.postScale(scale, scale, centerX, centerY)
+        matrix.postRotate(relativeRotation.toFloat(), centerX, centerY)
+
+        preview.setTransform(matrix)
     }
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
@@ -365,6 +426,10 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
             val characteristics =
                 cameraManager.getCameraCharacteristics(cameraId)
+
+            sensorOrientation = characteristics.get(
+                CameraCharacteristics.SENSOR_ORIENTATION
+            ) ?: 90
 
             sensitivityRange =
                 characteristics.get(
@@ -404,6 +469,7 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
                 ?.filter { it.width <= 1920 && it.height <= 1080 }
                 ?.maxByOrNull { it.width.toLong() * it.height }
                 ?: Size(1280, 720)
+            activePreviewSize = previewSize
 
             val videoSizes =
                 map?.getOutputSizes(MediaRecorder::class.java)
@@ -471,10 +537,14 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
         val readerSurface = imageReader?.surface ?: return
 
         try {
+            activePreviewSize = previewSize
             texture.setDefaultBufferSize(
-                previewSize.width,
-                previewSize.height
+                activePreviewSize.width,
+                activePreviewSize.height
             )
+            preview.post {
+                configureTransform(preview.width, preview.height)
+            }
 
             val previewSurface = Surface(texture)
 
@@ -772,10 +842,14 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
 
             val texture = preview.surfaceTexture ?: return
 
+            activePreviewSize = videoSize
             texture.setDefaultBufferSize(
-                videoSize.width,
-                videoSize.height
+                activePreviewSize.width,
+                activePreviewSize.height
             )
+            preview.post {
+                configureTransform(preview.width, preview.height)
+            }
 
             val previewSurface = Surface(texture)
             val recorderSurface = recorder.surface
