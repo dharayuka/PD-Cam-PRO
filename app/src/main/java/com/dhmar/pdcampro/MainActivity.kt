@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.media.ImageReader
@@ -341,87 +342,59 @@ class MainActivity : Activity(), TextureView.SurfaceTextureListener {
     private fun configureTransform(width: Int, height: Int) {
         if (width <= 0 || height <= 0 || !::preview.isInitialized) return
 
-        val sourceWidth = activePreviewSize.width.toFloat()
-        val sourceHeight = activePreviewSize.height.toFloat()
-        if (sourceWidth <= 0f || sourceHeight <= 0f) return
+        val bufferWidth = activePreviewSize.width.toFloat()
+        val bufferHeight = activePreviewSize.height.toFloat()
+        if (bufferWidth <= 0f || bufferHeight <= 0f) return
 
-        val displayDegrees = when (windowManager.defaultDisplay.rotation) {
+        val displayRotation = windowManager.defaultDisplay.rotation
+        val displayDegrees = when (displayRotation) {
             Surface.ROTATION_90 -> 90
             Surface.ROTATION_180 -> 180
             Surface.ROTATION_270 -> 270
             else -> 0
         }
 
-        val rotationDegrees = if (frontCamera) {
+        val relativeRotation = if (frontCamera) {
             (sensorOrientation + displayDegrees) % 360
         } else {
             (sensorOrientation - displayDegrees + 360) % 360
         }
 
-        val radians = Math.toRadians(rotationDegrees.toDouble())
-        val cos = kotlin.math.cos(radians).toFloat()
-        val sin = kotlin.math.sin(radians).toFloat()
-
-        val centerSourceX = sourceWidth / 2f
-        val centerSourceY = sourceHeight / 2f
-
-        val sourcePoints = floatArrayOf(
-            0f, 0f,
-            sourceWidth, 0f,
-            0f, sourceHeight,
-            sourceWidth, sourceHeight
-        )
-
-        val rotatedPoints = FloatArray(8)
-        var minX = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY
-        var minY = Float.POSITIVE_INFINITY
-        var maxY = Float.NEGATIVE_INFINITY
-
-        for (i in 0 until 4) {
-            val x = sourcePoints[i * 2] - centerSourceX
-            val y = sourcePoints[i * 2 + 1] - centerSourceY
-
-            var rotatedX = x * cos - y * sin
-            val rotatedY = x * sin + y * cos
-
-            if (frontCamera) {
-                rotatedX = -rotatedX
-            }
-
-            rotatedPoints[i * 2] = rotatedX
-            rotatedPoints[i * 2 + 1] = rotatedY
-
-            minX = minOf(minX, rotatedX)
-            maxX = maxOf(maxX, rotatedX)
-            minY = minOf(minY, rotatedY)
-            maxY = maxOf(maxY, rotatedY)
+        val rotatedWidth = if (relativeRotation == 90 || relativeRotation == 270) {
+            bufferHeight
+        } else {
+            bufferWidth
+        }
+        val rotatedHeight = if (relativeRotation == 90 || relativeRotation == 270) {
+            bufferWidth
+        } else {
+            bufferHeight
         }
 
-        val rotatedWidth = maxX - minX
-        val rotatedHeight = maxY - minY
-        if (rotatedWidth <= 0f || rotatedHeight <= 0f) return
-
-        val scale = maxOf(
-            width.toFloat() / rotatedWidth,
-            height.toFloat() / rotatedHeight
+        val viewRect = RectF(0f, 0f, width.toFloat(), height.toFloat())
+        val bufferRect = RectF(0f, 0f, rotatedWidth, rotatedHeight)
+        val centerX = viewRect.centerX()
+        val centerY = viewRect.centerY()
+        bufferRect.offset(
+            centerX - bufferRect.centerX(),
+            centerY - bufferRect.centerY()
         )
-
-        val offsetX = (width - rotatedWidth * scale) / 2f
-        val offsetY = (height - rotatedHeight * scale) / 2f
-
-        val destinationPoints = FloatArray(8)
-        for (i in 0 until 4) {
-            destinationPoints[i * 2] =
-                (rotatedPoints[i * 2] - minX) * scale + offsetX
-            destinationPoints[i * 2 + 1] =
-                (rotatedPoints[i * 2 + 1] - minY) * scale + offsetY
-        }
 
         val matrix = Matrix()
-        if (matrix.setPolyToPoly(sourcePoints, 0, destinationPoints, 0, 4)) {
-            preview.setTransform(matrix)
+        matrix.setRectToRect(viewRect, bufferRect, Matrix.ScaleToFit.FILL)
+
+        val scale = maxOf(
+            height.toFloat() / rotatedHeight,
+            width.toFloat() / rotatedWidth
+        )
+        matrix.postScale(scale, scale, centerX, centerY)
+        matrix.postRotate(relativeRotation.toFloat(), centerX, centerY)
+
+        if (frontCamera) {
+            matrix.postScale(-1f, 1f, centerX, centerY)
         }
+
+        preview.setTransform(matrix)
     }
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
